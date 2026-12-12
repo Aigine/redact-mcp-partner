@@ -1,0 +1,6 @@
+node_modules/
+.env
+tenants.json
+usage-data/
+test-results.txt
+.DS_Store

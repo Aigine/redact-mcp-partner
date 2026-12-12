@@ -1,0 +1,21 @@
+{
+  "name": "redact-mcp-partner-server",
+  "version": "1.0.0",
+  "description": "Redact MCP server for partners: one secret MCP address and one backend subscription per customer",
+  "main": "server.js",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "tenants": "node tenants.js",
+    "test": "node test/run-tests.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  }
+}
