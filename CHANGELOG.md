@@ -7,6 +7,11 @@ This server has its own version number, separate from the public Aigine Redact M
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-14
+
+### Added
+- Troubleshooting in both guides: when Claude uses Redact but shows no upload box (for example after an upgrade), start a new chat, or remove and add the connection again.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added
@@ -68,6 +73,7 @@ First release: a separate, multi-customer copy of the Aigine Redact MCP server f
 - The plain `/mcp` address is not a customer address and answers 404.
 
 [Unreleased]: #unreleased
+[1.3.1]: #131---2026-12-14
 [1.3.0]: #130---2026-12-14
 [1.2.1]: #121---2026-12-12
 [1.2.0]: #120---2026-12-12

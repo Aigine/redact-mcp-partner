@@ -1,6 +1,6 @@
 {
   "name": "redact-mcp-partner-server",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Redact MCP server for partners and on-premises: one secret MCP address and one backend subscription per customer",
   "main": "server.js",
   "type": "module",

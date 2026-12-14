@@ -1,6 +1,6 @@
 # Redact in your AI assistant – guide for IT
 
-This guide applies to **version 1.3.0** of the Redact MCP server.
+This guide applies to **version 1.3.1** of the Redact MCP server.
 
 > **For the provider (remove before sending):** Replace every bracketed placeholder, for example [PROVIDER] and [PROVIDER DOMAIN], with your own details. Also replace the name "Redact" throughout if the service has another name with you.
 
@@ -155,6 +155,7 @@ The masked document is a PDF with the masks burned in; they cannot be removed. D
 | The connection is refused | The address may have been changed or disabled. Contact [PROVIDER]. |
 | Users cannot see Redact | Check that the connection is published or approved for the whole organisation, or for the right groups. |
 | The assistant does not use Redact | Check that the tool is turned on in the chat and ask explicitly for masking. In Copilot: mention masking in the agent's instructions. |
+| The assistant uses Redact but no upload box appears (Claude) | Start a new chat. If that does not help, remove the connection and add it again. Claude can remember an earlier failed attempt to show the box, for example after an update of the server. In the meantime the assistant offers an upload link instead. |
 
 ## If the address has leaked
 

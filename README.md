@@ -51,4 +51,4 @@ Run the tests with `bash test-local.sh`.
 
 Source-available, not open source: you may read, run and modify the code, also to provide a masking service to your own customers with a Redact subscription, but not sell or license the code itself. See [LICENSE](LICENSE).
 
-Version 1.3.0. This server has its own version number, separate from the public Aigine Redact MCP server.
+Version 1.3.1. This server has its own version number, separate from the public Aigine Redact MCP server.
