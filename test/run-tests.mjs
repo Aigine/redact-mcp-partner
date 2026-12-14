@@ -8,6 +8,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { spawn, execFileSync } from "child_process";
+import vm from "vm";
 import { fileURLToPath } from "url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -98,12 +99,93 @@ function addressFromOutput(out) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---------------------------------------------------------------- user interface languages
+const { TEXTS } = await import(path.join(ROOT, "i18n.js"));
+const svKeys = Object.keys(TEXTS.sv).sort().join(",");
+for (const lang of Object.keys(TEXTS)) {
+  check(`User interface language "${lang}" has every text`, Object.keys(TEXTS[lang]).sort().join(",") === svKeys);
+}
+
 // ---------------------------------------------------------------- version consistency
 const pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 const readmeVersion = (fs.readFileSync(path.join(ROOT, "README.md"), "utf8").match(/Version (\d+\.\d+\.\d+)\./) || [])[1];
 const changelogVersion = (fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8").match(/^## \[(\d+\.\d+\.\d+)\]/m) || [])[1];
 check("README.md states the package.json version", readmeVersion === pkgVersion, `${readmeVersion} vs ${pkgVersion}`);
 check("Latest CHANGELOG.md release is the package.json version", changelogVersion === pkgVersion, `${changelogVersion} vs ${pkgVersion}`);
+for (const f of ["installation-guide.md", "customer-it-guide.md"]) {
+  const stated = (fs.readFileSync(path.join(ROOT, "docs", f), "utf8").match(/\*\*version (\d+\.\d+\.\d+)\*\*/) || [])[1];
+  check(`docs/${f} states the package.json version`, stated === pkgVersion, `${stated} vs ${pkgVersion}`);
+}
+
+
+// ---------------------------------------------------------------- widget simulation
+// Runs the widget's script against a minimal fake DOM and host, to check what the
+// user sees and which calls the widget makes. Returns a small control object.
+function simulateWidget(html) {
+  const script = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
+  const elements = new Map();
+  for (const m of html.matchAll(/<(\w+)([^>]*?)\sid="([^"]+)"([^>]*)>/g)) {
+    const attrs = m[2] + m[4];
+    const cls = (attrs.match(/class="([^"]*)"/) || [])[1] || "";
+    elements.set(m[3], makeEl(m[3], cls.split(/\s+/).filter(Boolean)));
+  }
+  function makeEl(id, classes = []) {
+    const listeners = {};
+    const set = new Set(classes);
+    return {
+      id, innerHTML: "", textContent: "", value: "", disabled: false, files: [],
+      classList: {
+        add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c),
+        toggle: (c, on) => { const v = on === undefined ? !set.has(c) : on; if (v) set.add(c); else set.delete(c); return v; }
+      },
+      set className(v) { set.clear(); String(v).split(/\s+/).filter(Boolean).forEach((c) => set.add(c)); },
+      get className() { return [...set].join(" "); },
+      addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
+      setAttribute(k, v) { this[k] = v; },
+      fire: (t, ev = {}) => (listeners[t] || []).forEach((f) => f({ preventDefault() {}, ...ev })),
+      click() { this.fire("click"); }
+    };
+  }
+  const sel = elements.get("policySel");
+  if (sel) sel.value = (html.match(/<option value="([^"]+)" selected>/) || [])[1] || "Privacy";
+  const modeSel = elements.get("modeSel");
+  if (modeSel) modeSel.value = "direct";
+  const messageListeners = [];
+  const posted = [];
+  const fetches = [];
+  let toolResult = { structuredContent: { status: "processed", download_url: "https://x/dl", filename: "a-masked.pdf", pages: 1 } };
+  const deliver = (data) => setTimeout(() => messageListeners.forEach((f) => f({ data })), 0);
+  const window = {
+    parent: {
+      postMessage(msg) {
+        posted.push(msg);
+        if (msg.id !== undefined) {
+          const result = msg.method === "tools/call" ? toolResult : {};
+          deliver({ jsonrpc: "2.0", id: msg.id, result });
+        }
+      }
+    },
+    addEventListener: (t, f) => { if (t === "message") messageListeners.push(f); },
+    open() {}
+  };
+  const context = {
+    window, document: { getElementById: (id) => elements.get(id) || null, documentElement: { scrollHeight: 300 }, body: makeEl("body") },
+    fetch: async (url, opts) => { fetches.push({ url, opts }); return { ok: true, status: 200, json: async () => ({ upload_id: "slot-2" }) }; },
+    ResizeObserver: class { observe() {} },
+    setTimeout, clearTimeout, console, encodeURIComponent, Promise, JSON, String, Map, Number, Math
+  };
+  vm.runInNewContext(script, context);
+  return {
+    el: (id) => elements.get(id),
+    hidden: (id) => elements.get(id)?.classList.contains("hidden"),
+    toolCalls: () => posted.filter((m) => m.method === "tools/call"),
+    openedLinks: () => posted.filter((m) => m.method === "ui/open-link").map((m) => m.params?.url),
+    fetches,
+    toolResult: (r) => { toolResult = r; },
+    async send(params) { deliver({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params }); await sleep(30); },
+    async pick(file) { const input = elements.get("fileInput"); input.files = [file]; input.fire("change"); await sleep(60); }
+  };
+}
 
 // ---------------------------------------------------------------- setup
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "redact-partner-test-"));
@@ -141,10 +223,12 @@ const logLines = [];
 const server = spawn(process.execPath, [path.join(ROOT, "server.js")], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
 server.stdout.on("data", (d) => logLines.push(d.toString()));
 server.stderr.on("data", (d) => logLines.push(d.toString()));
-for (let i = 0; i < 50; i++) {
+let serverUp = false;
+for (let i = 0; i < 150 && !serverUp; i++) {
   await sleep(200);
-  try { if ((await fetch(`${BASE}/mcp/health`)).ok) break; } catch {}
+  try { serverUp = (await fetch(`${BASE}/mcp/health`)).ok; } catch {}
 }
+check("Server starts within 30 seconds", serverUp, "no answer on /mcp/health; see the server log below");
 
 try {
   // ---------------------------------------------------------------- access control
@@ -161,6 +245,8 @@ try {
   const instr = initA.json?.result?.instructions || "";
   check("Agent instructions use the brand and never mention Aigine", instr.includes("Test Redact") && !/aigine/i.test(instr));
   check("Agent instructions point local agents to the customer's own upload API", instr.includes(`${addrA}/api/upload`));
+  check("Agent instructions explain the language choice (user's language, not the document's; en for others)",
+    instr.includes("## Language of the upload box and upload page") && instr.includes("not the language of the document") && instr.includes("For any other language, use en"));
 
   const toolsA = (await rpc(addrA, "tools/list")).json?.result?.tools?.map((t) => t.name) || [];
   const toolsB = (await rpc(addrB, "tools/list")).json?.result?.tools?.map((t) => t.name) || [];
@@ -174,7 +260,83 @@ try {
   const widgetUri = resources[0]?.uri;
   const widget = (await rpc(addrA, "resources/read", { uri: widgetUri })).json?.result?.contents?.[0]?.text || "";
   check("Widget is Swedish", widget.includes('lang="sv"') && widget.includes("Ladda upp och maskera"), widgetUri);
-  check("Widget shows brand, never Aigine", widget.includes("Test Redact") && !/aigine/i.test(widget));
+  // The (i) button falls back to Aigine's page when no BRAND_WEBSITE_URL is set (by design); nothing else may name Aigine.
+  const widgetWithoutInfoFallback = widget.split(JSON.stringify("https://aigine.se/en/home/")).join("");
+  check("Widget shows brand, never Aigine (except the (i) fallback address)",
+    widget.includes("Test Redact") && !/aigine/i.test(widgetWithoutInfoFallback),
+    (widgetWithoutInfoFallback.match(/.{0,60}aigine.{0,60}/i) || [""])[0]);
+
+
+  // ---------------------------------------------------------------- language chosen by the agent (since 1.3.0)
+  {
+    const w = simulateWidget(widget);
+    check("Widget starts in UI_LANGUAGE (Swedish)", w.el("runBtn").textContent === "" || widget.includes(">Ladda upp och maskera<"));
+    await w.send({ structuredContent: { status: "ready_for_upload", upload_id: "slot-1", language: "fi", policy: "Secrecy", require_human_review: false } });
+    check("Widget switches to the language the agent gives (Finnish)", w.el("runBtn").textContent === "Lähetä ja peitä" && /Salassa pidettävät tiedot/.test(w.el("choiceText").textContent), `${w.el("runBtn").textContent} | ${w.el("choiceText").textContent}`);
+    check("Finnish also reaches the review texts and the drop zone", /Valmis tarkistettavaksi/.test(w.el("reviewText").innerHTML) && /Pudota tiedosto tähän/.test(w.el("fileLabel").innerHTML));
+  }
+  {
+    const w = simulateWidget(widget);
+    await w.send({ structuredContent: { status: "ready_for_upload", upload_id: "slot-1", language: "en" } });
+    check("Widget switches to English", w.el("runBtn").textContent === "Upload and mask" && w.el("lblPolicy").textContent === "Mask");
+  }
+
+  // ---------------------------------------------------------------- (i) button (since 1.2.0)
+  {
+    const w = simulateWidget(widget);
+    w.el("infoBtn").click();
+    await sleep(30);
+    check("(i) opens Aigine's page when no BRAND_WEBSITE_URL is set", w.openedLinks().includes("https://aigine.se/en/home/"), JSON.stringify(w.openedLinks()));
+  }
+
+  // ---------------------------------------------------------------- choices given by the agent (since 1.1.0)
+  const file = { name: "a.pdf", size: 1000 };
+  {
+    const w = simulateWidget(widget);
+    await w.send({ structuredContent: { status: "ready_for_upload", upload_id: "slot-1", policy: "Secrecy", require_human_review: false } });
+    check("Widget hides the choices when the agent gave all of them", w.hidden("choicesRow") && w.hidden("runRow") && !w.hidden("choiceSummary"));
+    check("Widget shows the given choices as a short summary", /Sekretess/.test(w.el("choiceText").textContent) && /Maskera direkt/.test(w.el("choiceText").textContent), w.el("choiceText").textContent);
+    await w.pick(file);
+    const call = w.toolCalls()[0]?.params?.arguments;
+    check("Widget masks as soon as the file is chosen, with the given choices", w.fetches[0]?.url.endsWith("/api/upload/slot-1") && call?.policy === "Secrecy" && call?.require_human_review === false, JSON.stringify({ url: w.fetches[0]?.url, call }));
+    check("Widget then shows the result", !w.hidden("doneView") && w.hidden("uploadView"));
+  }
+  {
+    const w = simulateWidget(widget);
+    await w.send({ structuredContent: { status: "ready_for_upload", upload_id: "slot-1", policy: "Secrecy" } });
+    check("Widget asks when the agent gave only some choices", !w.hidden("choicesRow") && w.hidden("choiceSummary") && w.el("policySel").value === "Secrecy");
+    await w.pick(file);
+    check("Widget waits for the user when a choice is missing", w.fetches.length === 0 && w.toolCalls().length === 0);
+  }
+  {
+    const w = simulateWidget(widget);
+    await w.send({ structuredContent: { status: "ready_for_upload", upload_id: "slot-1", policy: "Privacy", require_human_review: true } });
+    w.el("editChoicesBtn").click();
+    check("User can open the choices again", !w.hidden("choicesRow") && w.hidden("choiceSummary"));
+    await w.pick(file);
+    check("After opening the choices, the widget waits for the user", w.toolCalls().length === 0);
+  }
+  {
+    const resourcesB = (await rpc(addrB, "resources/list")).json?.result?.resources || [];
+    const widgetB = (await rpc(addrB, "resources/read", { uri: resourcesB[0]?.uri })).json?.result?.contents?.[0]?.text || "";
+    const w = simulateWidget(widgetB);
+    await w.send({ structuredContent: { status: "ready_for_upload", upload_id: "slot-1", policy: "Privacy" } });
+    check("Without web review, the policy alone is enough to start directly", w.hidden("choicesRow") && !w.hidden("choiceSummary"));
+  }
+  {
+    const w = simulateWidget(widget);
+    w.toolResult({ isError: true, structuredContent: { status: "error", error: "Backend down" } });
+    await w.send({ structuredContent: { status: "ready_for_upload", upload_id: "slot-1", policy: "Privacy", require_human_review: false } });
+    await w.pick(file);
+    check("After an error the choices and the button come back", !w.hidden("choicesRow") && !w.hidden("runRow") && /Backend down/.test(w.el("statusBox").textContent), w.el("statusBox").textContent);
+  }
+
+  const upFi = await callTool(addrA, "create_upload_link", { language: "fi" });
+  check("create_upload_link passes the chosen language on", upFi.payload.language === "fi", JSON.stringify(upFi.payload));
+  const pageFi = await (await fetch(upFi.payload.upload_url)).text();
+  check("Upload page follows the agent's language (Finnish)", pageFi.includes('lang="fi"') && pageFi.includes("Turvallinen lähetys"));
+  const pageEn = await (await fetch(`${upFi.payload.upload_url.replace(/\/upload\/.*/, "/upload/")}${"0".repeat(32)}?lang=en`)).text();
+  check("Expired upload page follows ?lang= (English)", pageEn.includes("Upload link expired"));
 
   const up = await callTool(addrA, "create_upload_link", {});
   check("create_upload_link returns an upload page", up.payload.status === "ready_for_upload" && Boolean(up.payload.upload_url), JSON.stringify(up.payload));

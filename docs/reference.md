@@ -10,16 +10,16 @@ The server and `tenants.js` read `.env` next to `server.js` (another file can be
 | --- | --- | --- |
 | `PORT` | `3200` | Local port |
 | `LISTEN_HOST` | `127.0.0.1` | Interface to listen on; keep it local and put nginx in front |
-| `PUBLIC_BASE_URL` | none | Public HTTPS address without `/mcp` and without a trailing slash. Without it, links are built from request headers. |
+| `PUBLIC_BASE_URL` | none | Public HTTPS address without `/mcp` and without a trailing slash. It may include a path when the server runs under a prefix (`https://example.com/redact`, with nginx stripping the prefix). Without it, links are built from request headers. |
 | `REDACT_BACKEND_URL` | none | Redact backend for all customers; a customer can override it with `backendUrl` |
 | `ALLOW_SELF_SIGNED` | `false` | Accept self-signed backend certificates (test backends only) |
 | `BRAND_NAME` | `Redact` | Name shown to users, in the widget and as MCP server title |
 | `BRAND_LOGO_PATH` | `logo.png` | Logo (PNG, JPG or SVG) for the widget, upload page and MCP server icon; missing file = no logo |
-| `BRAND_WEBSITE_URL` | empty | Sent as `websiteUrl` in the MCP server info |
+| `BRAND_WEBSITE_URL` | empty | Opened by the (i) button in the upload widget (empty: https://aigine.se/en/home/) and sent as `websiteUrl` in the MCP server info when set |
 | `BRAND_TERMS_URL` | empty | Terms link on the upload page |
 | `BRAND_PRIVACY_URL` | empty | Privacy policy link on the upload page |
 | `DATA_REGION` | empty | Shown as "<region> · Ingen lagring" and mentioned to agents; empty = no region is stated |
-| `UI_LANGUAGE` | `sv` | User interface language: `sv` or `en` |
+| `UI_LANGUAGE` | `sv` | Default user interface language: `sv` (Swedish), `fi` (Finnish) or `en` (English). The agent can override it per upload with `create_upload_link` `language`. |
 | `DEFAULT_POLICY` | `Privacy` | `Privacy`, `Secrecy` or `Privacy and Secrecy` |
 | `MAX_FILE_SIZE_MB` | `50` | Largest accepted file; JSON bodies may be 1.5 times larger (base64) |
 | `EPHEMERAL_TTL_MINUTES` | `15` | Lifetime of upload slots and download links |
@@ -27,7 +27,7 @@ The server and `tenants.js` read `.env` next to `server.js` (another file can be
 | `TENANTS_FILE` | `tenants.json` | Customer registry (relative paths are relative to the server folder) |
 | `USAGE_DIR` | `usage-data` | Usage log folder |
 
-Changing `BRAND_NAME`, the logo, `UI_LANGUAGE`, `DATA_REGION`, `DEFAULT_POLICY` or `MAX_FILE_SIZE_MB` changes the widget address (`ui://<slug>/widget-<hash>.html`), and MCP clients may ask users to approve the connector again.
+Changing `BRAND_NAME`, the logo, `BRAND_WEBSITE_URL`, `UI_LANGUAGE`, `DATA_REGION`, `DEFAULT_POLICY` or `MAX_FILE_SIZE_MB` changes the widget address (`ui://<slug>/widget-<hash>.html`), and MCP clients may ask users to approve the connector again.
 
 ## Customer registry (`tenants.json`)
 
@@ -75,7 +75,7 @@ Written by `tenants.js`; edit by hand only when the server is stopped.
 | `GET /mcp/k/<key>/sse`, `POST /mcp/messages?sessionId=` | Legacy SSE transport |
 | `POST /mcp/k/<key>/api/upload` | Raw file upload for agents (header `X-Filename`); returns `upload_id` |
 | `POST /mcp/api/upload/<upload_id>` | Upload into an existing slot (upload page and widget) |
-| `GET /mcp/upload/<upload_id>` | Upload page for people |
+| `GET /mcp/upload/<upload_id>` | Upload page for people, in the language chosen for the upload (or `?lang=sv|fi|en`, else `UI_LANGUAGE`) |
 | `GET /mcp/download/<token>` | Masked PDF; `?inline=1` opens it in the browser |
 | `/mcp` | Always 404; not a customer address |
 
@@ -85,11 +85,15 @@ Unknown or disabled keys answer 404, like any unknown path. Upload pages, downlo
 
 | Tool | Available | Input | Result |
 | --- | --- | --- | --- |
-| `create_upload_link` | Always | `policy?`, `require_human_review?` (preselect the widget) | `upload_id`, `upload_url`; shows the upload widget |
+| `create_upload_link` | Always | `language?` (`sv`, `fi`, `en`: the language the user writes in, not the document's; `en` for any other language), `policy?`, `require_human_review?`: the choices the user already made in the chat | `upload_id`, `upload_url`; shows the upload widget in that language |
 | `propose_masking` | Always | exactly one of `upload_id`, `document_base64`, `file_url`; `filename?`, `policy?`, `require_human_review?` | `download_url` (status `processed`) or `review_url` + `doc_id` (status `awaiting_review`) |
 | `fetch_reviewed_document` | Customers with a link token | `doc_id` | `download_url` for the reviewed PDF; deletes the backend copy |
 
-`require_human_review` only exists for customers with a link token. Results are JSON in `content[0].text` and `structuredContent`; errors have `isError: true` and `status: "error"`.
+The agent instructions tell the AI agent to always pass `language` in a chat with a person, to take it from the language the user writes in rather than from the document, to use `en` for languages other than Swedish and Finnish, and to pass a new language on the next upload if the user switches language. An upload box already shown keeps its language.
+
+`require_human_review` only exists for customers with a link token.
+
+When `create_upload_link` gets every choice (the policy, plus `require_human_review` for customers with a link token), the widget hides the choices behind a one-line summary with a change button and starts masking as soon as a file is chosen. With some choices missing it shows the given ones preselected and waits for the user. After an error it shows the choices and the button again. Results are JSON in `content[0].text` and `structuredContent`; errors have `isError: true` and `status: "error"`.
 
 ## Backend calls
 

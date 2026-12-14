@@ -1,6 +1,6 @@
 // Redact MCP partner server – multi-customer edition.
 //
-// A separate copy of the Aigine Redact MCP server (aigine-mcp/server-ovh.js)
+// A separate copy of the public Aigine Redact MCP server
 // for partners that resell Redact as SaaS. Differences from the public server:
 //   - Each customer has its own secret MCP address (<PUBLIC_BASE_URL>/mcp/k/<key>)
 //     and its own backend subscription (API token + link token), kept in tenants.json.
@@ -74,6 +74,8 @@ const REVIEW_TTL_MS = Number(process.env.REVIEW_TTL_MINUTES || 60) * 60 * 1000;
 const BRAND_NAME = (process.env.BRAND_NAME || "Redact").trim();
 const BRAND_SLUG = BRAND_NAME.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "redact";
 const BRAND_WEBSITE_URL = (process.env.BRAND_WEBSITE_URL || "").trim();
+// Target of the (i) button in the upload widget.
+const INFO_URL = BRAND_WEBSITE_URL || "https://aigine.se/en/home/";
 const BRAND_TERMS_URL = (process.env.BRAND_TERMS_URL || "").trim();
 const BRAND_PRIVACY_URL = (process.env.BRAND_PRIVACY_URL || "").trim();
 const BRAND_LOGO_PATH = resolvePath(process.env.BRAND_LOGO_PATH || "logo.png");
@@ -593,9 +595,32 @@ async function runFetchReviewed(args, ctx) {
 // ============================================================================
 const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 
-function widgetStrings() {
+// The widget carries all user interface languages, so the agent can choose the
+// user's language per upload (create_upload_link `language`); UI_LANGUAGE is the default.
+const UI_LANGUAGES = ["sv", "fi", "en"];
+const DEFAULT_UI_LANGUAGE = UI_LANGUAGES.includes(UI_LANGUAGE) ? UI_LANGUAGE : "sv";
+
+function widgetStrings(T) {
   // Plain strings only (functions are resolved here), safe to embed as JSON.
   return {
+    htmlLang: T.htmlLang,
+    badge: DATA_REGION ? `${DATA_REGION} · ${T.retention}` : T.retention,
+    info: T.info,
+    editChoices: T.editChoices,
+    policyLabel: T.policyLabel,
+    policyPrivacy: T.policyPrivacy,
+    policySecrecy: T.policySecrecy,
+    policyBoth: T.policyBoth,
+    modeLabel: T.modeLabel,
+    modeDirect: T.modeDirect,
+    modeReview: T.modeReview,
+    runBtn: T.runBtn,
+    reviewHtml: `<strong>${escapeHtml(T.reviewReady)}</strong><br/>1. ${T.reviewStep1}<br/>2. ${escapeHtml(T.reviewStep2)}`,
+    openReviewBtn: T.openReviewBtn,
+    fetchReviewedBtn: T.fetchReviewedBtn,
+    anotherBtn: T.anotherBtn,
+    downloadBtn: T.downloadBtn,
+    openBrowserBtn: T.openBrowserBtn,
     selected: T.selected,
     dropHtml: `<strong>${escapeHtml(T.dropTitle)}</strong><br/><span class="small">${escapeHtml(T.dropHint(MAX_FILE_SIZE_MB))}</span>`,
     doneTitle: T.doneTitle,
@@ -607,13 +632,17 @@ function widgetStrings() {
     analysing: T.analysing,
     processingViaChat: T.processingViaChat,
     checkingReview: T.checkingReview,
-    errorPrefix: T.errorPrefix
+    errorPrefix: T.errorPrefix,
+    policyLabels: { Privacy: T.policyPrivacy, Secrecy: T.policySecrecy, "Privacy and Secrecy": T.policyBoth },
+    modeLabels: { direct: T.modeDirect, review: T.modeReview }
   };
 }
 
 function buildWidgetHtml(ctx, hasHumanReview) {
-  const policyOpt = (value, label) =>
-    `<option value="${value}" ${DEFAULT_POLICY === value ? "selected" : ""}>${escapeHtml(label)}</option>`;
+  const T = getTexts(DEFAULT_UI_LANGUAGE);
+  const allStrings = Object.fromEntries(UI_LANGUAGES.map((l) => [l, widgetStrings(getTexts(l))]));
+  const policyOpt = (id, value, label) =>
+    `<option id="${id}" value="${value}" ${DEFAULT_POLICY === value ? "selected" : ""}>${escapeHtml(label)}</option>`;
   const logoImg = LOGO ? `<img class="logo" src="${LOGO.dataUri}" alt="" />` : "";
   const badge = DATA_REGION ? `${escapeHtml(DATA_REGION)} · ${escapeHtml(T.retention)}` : escapeHtml(T.retention);
   return `<!DOCTYPE html>
@@ -651,6 +680,11 @@ function buildWidgetHtml(ctx, hasHumanReview) {
     .status.done { display:block; background:var(--ok-bg); border:1px solid var(--ok-border); color:var(--ok-text); }
     .status.err { display:block; background:var(--err-bg); color:var(--err-text); }
     .small { font-size:12px; color:var(--muted); margin-top:6px; }
+    .summary { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); margin-bottom:4px; }
+    .hdr-right { display:flex; align-items:center; gap:8px; }
+    button.info { width:22px; height:22px; padding:0; border-radius:50%; background:transparent; color:var(--muted); border:1px solid var(--border); font:italic 700 12px Georgia,serif; line-height:20px; text-align:center; }
+    button.info:hover { color:var(--accent); border-color:var(--accent); background:transparent; }
+    button.edit { padding:2px 8px; background:transparent; color:var(--muted); border:1px solid var(--border); font-size:13px; }
     .hidden { display:none !important; }
   </style>
 </head>
@@ -658,7 +692,10 @@ function buildWidgetHtml(ctx, hasHumanReview) {
   <div class="wrap">
     <div class="hdr">
       <div class="brand">${logoImg}<span>${escapeHtml(BRAND_NAME)}</span></div>
-      <div class="badge">${badge}</div>
+      <div class="hdr-right">
+        <div class="badge" id="badgeText">${badge}</div>
+        <button id="infoBtn" class="info" title="${escapeHtml(T.info)}" aria-label="${escapeHtml(T.info)}">i</button>
+      </div>
     </div>
 
     <div id="uploadView">
@@ -666,31 +703,33 @@ function buildWidgetHtml(ctx, hasHumanReview) {
         <div id="fileLabel"></div>
         <input type="file" id="fileInput" class="hidden" />
       </div>
-      <div class="row">
+      <div class="summary hidden" id="choiceSummary">
+        <span id="choiceText"></span>
+        <button id="editChoicesBtn" class="edit" title="${escapeHtml(T.editChoices)}" aria-label="${escapeHtml(T.editChoices)}">&#9998;</button>
+      </div>
+      <div class="row" id="choicesRow">
         <div class="col">
-          <label for="policySel">${escapeHtml(T.policyLabel)}</label>
+          <label for="policySel" id="lblPolicy">${escapeHtml(T.policyLabel)}</label>
           <select id="policySel">
-            ${policyOpt("Privacy", T.policyPrivacy)}
-            ${policyOpt("Secrecy", T.policySecrecy)}
-            ${policyOpt("Privacy and Secrecy", T.policyBoth)}
+            ${policyOpt("optPrivacy", "Privacy", T.policyPrivacy)}
+            ${policyOpt("optSecrecy", "Secrecy", T.policySecrecy)}
+            ${policyOpt("optBoth", "Privacy and Secrecy", T.policyBoth)}
           </select>
         </div>
         ${hasHumanReview ? `
         <div class="col">
-          <label for="modeSel">${escapeHtml(T.modeLabel)}</label>
+          <label for="modeSel" id="lblMode">${escapeHtml(T.modeLabel)}</label>
           <select id="modeSel">
-            <option value="direct">${escapeHtml(T.modeDirect)}</option>
-            <option value="review">${escapeHtml(T.modeReview)}</option>
+            <option id="optDirect" value="direct">${escapeHtml(T.modeDirect)}</option>
+            <option id="optReview" value="review">${escapeHtml(T.modeReview)}</option>
           </select>
         </div>` : ""}
       </div>
-      <div class="btns"><button id="runBtn" disabled>${escapeHtml(T.runBtn)}</button></div>
+      <div class="btns" id="runRow"><button id="runBtn" disabled>${escapeHtml(T.runBtn)}</button></div>
     </div>
 
     <div id="reviewView" class="hidden">
-      <div class="status info" style="display:block; margin-top:0; margin-bottom:10px;">
-        <strong>${escapeHtml(T.reviewReady)}</strong><br/>1. ${T.reviewStep1}<br/>2. ${escapeHtml(T.reviewStep2)}
-      </div>
+      <div class="status info" id="reviewText" style="display:block; margin-top:0; margin-bottom:10px;">${allStrings[DEFAULT_UI_LANGUAGE].reviewHtml}</div>
       <div class="btns">
         <button id="openReviewBtn">${escapeHtml(T.openReviewBtn)}</button>
         <button id="fetchReviewedBtn" class="ok">${escapeHtml(T.fetchReviewedBtn)}</button>
@@ -713,9 +752,37 @@ function buildWidgetHtml(ctx, hasHumanReview) {
   <script>
     const TENANT_BASE = ${JSON.stringify(ctx.tenantBaseUrl)};
     const MCP_BASE = ${JSON.stringify(ctx.mcpBaseUrl)};
-    const S = ${JSON.stringify(widgetStrings())};
+    const INFO_URL = ${JSON.stringify(INFO_URL)};
+    const ALL = ${JSON.stringify(allStrings)};
+    let S = ALL[${JSON.stringify(DEFAULT_UI_LANGUAGE)}];
+    // [element id, text key, how]: switched when the agent asks for another language.
+    const STATIC_TEXTS = [
+      ["badgeText", "badge", "text"], ["infoBtn", "info", "title"], ["editChoicesBtn", "editChoices", "title"],
+      ["lblPolicy", "policyLabel", "text"], ["optPrivacy", "policyPrivacy", "text"], ["optSecrecy", "policySecrecy", "text"],
+      ["optBoth", "policyBoth", "text"], ["lblMode", "modeLabel", "text"], ["optDirect", "modeDirect", "text"],
+      ["optReview", "modeReview", "text"], ["runBtn", "runBtn", "text"], ["reviewText", "reviewHtml", "html"],
+      ["openReviewBtn", "openReviewBtn", "text"], ["fetchReviewedBtn", "fetchReviewedBtn", "text"],
+      ["resetFromReviewBtn", "anotherBtn", "text"], ["downloadBtn", "downloadBtn", "text"],
+      ["openBrowserBtn", "openBrowserBtn", "text"], ["resetBtn", "anotherBtn", "text"]
+    ];
+    function applyLanguage(code) {
+      if (!ALL[code] || S === ALL[code]) return;
+      S = ALL[code];
+      document.documentElement.lang = S.htmlLang;
+      for (const [id, key, how] of STATIC_TEXTS) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        if (how === "html") el.innerHTML = S[key];
+        else if (how === "title") { el.title = S[key]; el.setAttribute("aria-label", S[key]); }
+        else el.textContent = S[key];
+      }
+      if (!selectedFile) fileLabel.innerHTML = S.dropHtml;
+    }
     let currentUploadId = null, selectedFile = null, currentReviewUrl = null, currentDocId = null;
     let currentDownloadUrl = null, currentDownloadName = "masked.pdf";
+    // True when the agent passed every choice the user already made in the chat:
+    // the choices are hidden and masking starts as soon as a file is chosen.
+    let autoStart = false;
     let rpcId = 1;
     const pendingRpc = new Map();
     const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -752,9 +819,13 @@ function buildWidgetHtml(ctx, hasHumanReview) {
       if (p.status === "ready_for_upload" && p.upload_id) {
         currentUploadId = p.upload_id;
         const pol = document.getElementById("policySel");
-        if (pol && ["Privacy", "Secrecy", "Privacy and Secrecy"].includes(p.policy)) pol.value = p.policy;
+        const policyGiven = ["Privacy", "Secrecy", "Privacy and Secrecy"].includes(p.policy);
+        if (pol && policyGiven) pol.value = p.policy;
         const mode = document.getElementById("modeSel");
+        const modeGiven = !mode || typeof p.require_human_review === "boolean";
         if (mode && typeof p.require_human_review === "boolean") mode.value = p.require_human_review ? "review" : "direct";
+        if (p.language) applyLanguage(p.language);
+        setAutoStart(policyGiven && modeGiven);
         return;
       }
       if (p.status === "awaiting_review" && p.review_url) {
@@ -807,11 +878,27 @@ function buildWidgetHtml(ctx, hasHumanReview) {
     const runBtn = document.getElementById("runBtn");
     fileLabel.innerHTML = S.dropHtml;
 
+    function setAutoStart(on) {
+      autoStart = on;
+      const modeEl = document.getElementById("modeSel");
+      if (on) {
+        const parts = [S.policyLabels[document.getElementById("policySel").value]];
+        if (modeEl) parts.push(S.modeLabels[modeEl.value]);
+        document.getElementById("choiceText").textContent = parts.join(" · ");
+      }
+      document.getElementById("choiceSummary").classList.toggle("hidden", !on);
+      document.getElementById("choicesRow").classList.toggle("hidden", on);
+      document.getElementById("runRow").classList.toggle("hidden", on);
+      notifySize();
+    }
+    document.getElementById("editChoicesBtn").addEventListener("click", () => setAutoStart(false));
+
     function pickFile(f) {
       if (!f) return;
       selectedFile = f;
       fileLabel.innerHTML = "<strong>" + esc(S.selected) + "</strong> " + esc(f.name) + " (" + (f.size / 1048576).toFixed(2) + " MB)";
       runBtn.disabled = false; setStatus(null, "");
+      if (autoStart) runMasking();
     }
     dropZone.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => pickFile(fileInput.files[0]));
@@ -819,7 +906,7 @@ function buildWidgetHtml(ctx, hasHumanReview) {
     dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag"));
     dropZone.addEventListener("drop", (e) => { e.preventDefault(); dropZone.classList.remove("drag"); if (e.dataTransfer.files.length) pickFile(e.dataTransfer.files[0]); });
 
-    runBtn.addEventListener("click", async () => {
+    async function runMasking() {
       if (!selectedFile) return;
       runBtn.disabled = true;
       const policy = document.getElementById("policySel").value;
@@ -850,9 +937,13 @@ function buildWidgetHtml(ctx, hasHumanReview) {
       } catch (err) {
         setStatus("err", S.errorPrefix + err.message);
         runBtn.disabled = false;
+        // Let the user retry or change the choices after an error.
+        if (autoStart) setAutoStart(false);
       }
-    });
+    }
+    runBtn.addEventListener("click", runMasking);
 
+    document.getElementById("infoBtn").addEventListener("click", () => openExternalUrl(INFO_URL));
     document.getElementById("openReviewBtn").addEventListener("click", () => openExternalUrl(currentReviewUrl));
     document.getElementById("fetchReviewedBtn").addEventListener("click", async () => {
       if (!currentDocId) return;
@@ -886,7 +977,7 @@ function buildWidgetHtml(ctx, hasHumanReview) {
 const WIDGET_HASH = crypto
   .createHash("sha256")
   .update(buildWidgetHtml.toString())
-  .update(JSON.stringify([BRAND_NAME, UI_LANGUAGE, DATA_REGION, LOGO?.dataUri?.length || 0, DEFAULT_POLICY, MAX_FILE_SIZE_MB]))
+  .update(JSON.stringify([BRAND_NAME, UI_LANGUAGE, DATA_REGION, LOGO?.dataUri?.length || 0, DEFAULT_POLICY, MAX_FILE_SIZE_MB, INFO_URL]))
   .digest("hex")
   .slice(0, 12);
 const MCP_APP_RESOURCE_URI = `ui://${BRAND_SLUG}/widget-${WIDGET_HASH}.html`;
@@ -912,8 +1003,16 @@ Redacting, masking, anonymizing, or pseudonymizing documents at the user's reque
 - Secrecy: trade secrets, procurement tenders, security, law enforcement and other confidentiality categories derived from Swedish OSL (2009:400).
 - Privacy and Secrecy: both.${hasReview ? "\n- Human review (require_human_review: true -> review_url): the web review GUI lets the user add/remove masks before clicking Redact. Secrecy and FOIA decisions often need a human harm/prejudice assessment." : ""}
 
+## Language of the upload box and upload page
+- In a chat with a person, always pass language to create_upload_link. The upload box and the upload page are then shown in that language.
+- Use the language the user writes to you in, not the language of the document: a user writing Swedish who masks an English document gets sv.
+- sv = Swedish, fi = Finnish, en = English. For any other language, use en.
+- If the user asks for one of these languages, use it. If the user changes language during the chat, pass the new language on the next create_upload_link call; an upload box already shown keeps its language.
+- Without language, the provider's default (${DEFAULT_UI_LANGUAGE}) is used. Leave it out when no person is present (pipelines).
+- Tool results and these instructions stay in English; answer the user in their own language as usual.
+
 ## How to use
-- In a chat with a person: call create_upload_link (shows an inline upload box in MCP Apps clients so the file goes directly to the masking server; returns upload_url as fallback). If the user attached a file in chat, it can be passed as document_base64 when it is 45 KB or smaller. If the user already said which policy they want${hasReview ? " or whether they want review" : ""}, pass it to create_upload_link so the widget shows it preselected. When the inline upload widget is shown, the user confirms the choices in the widget and the widget starts masking itself: do not ask for these choices in chat, and do not call propose_masking again for that upload. If the widget sends a message asking you to run propose_masking, use the policy and mode it states. When only upload_url is available (no widget), ask which policy unless already stated, ask the user to upload at upload_url, then call propose_masking with the upload_id.${hasReview ? " After review, call fetch_reviewed_document." : ""}
+- In a chat with a person: call create_upload_link with language (see above). create_upload_link shows an inline upload box in MCP Apps clients so the file goes directly to the masking server; returns upload_url as fallback). If the user attached a file in chat, it can be passed as document_base64 when it is 45 KB or smaller. If the user already said which policy they want${hasReview ? " and whether they want review" : ""}, pass it to create_upload_link: when every choice is given, the widget does not ask again and starts masking as soon as the user drops the file (the user can still change the choices); otherwise it shows the given choices preselected. When the inline upload widget is shown, the widget starts masking itself: do not ask for these choices in chat, and do not call propose_masking again for that upload. If the widget sends a message asking you to run propose_masking, use the policy and mode it states. When only upload_url is available (no widget), ask which policy unless already stated, ask the user to upload at upload_url, then call propose_masking with the upload_id.${hasReview ? " After review, call fetch_reviewed_document." : ""}
 - Local agents & pipelines: upload out of band via POST ${ctx.tenantBaseUrl}/api/upload (header X-Filename), then call propose_masking (require_human_review: false when no person is present, default policy ${DEFAULT_POLICY}).
 `.trim();
 
@@ -926,7 +1025,8 @@ Redacting, masking, anonymizing, or pseudonymizing documents at the user's reque
     capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [MCP_APP_MIME_TYPE] } } }
   });
 
-  const widgetMeta = { ui: { csp: { connectDomains: [ctx.originUrl] } } };
+  // CSP needs an origin; PUBLIC_BASE_URL may include a path (e.g. https://host/partner-test).
+  const widgetMeta = { ui: { csp: { connectDomains: [new URL(ctx.originUrl).origin] } } };
   server.registerResource(
     `${BRAND_SLUG}-widget`,
     MCP_APP_RESOURCE_URI,
@@ -939,12 +1039,14 @@ Redacting, masking, anonymizing, or pseudonymizing documents at the user's reque
   const uiToolMeta = { ui: { resourceUri: MCP_APP_RESOURCE_URI }, "ui/resourceUri": MCP_APP_RESOURCE_URI };
 
   const createUploadSchema = {
+    language: z.enum(["sv", "fi", "en"]).optional()
+      .describe("Always pass in a chat with a person. The language the user writes to you in (not the document's language): sv = Swedish, fi = Finnish, en = English and any other language. Sets the language of the upload box and upload page. Omitted: the provider's default."),
     policy: z.enum(["Privacy", "Secrecy", "Privacy and Secrecy"]).optional()
-      .describe("Only if the user already said in chat what to mask: preselects this policy in the upload widget. Omit otherwise.")
+      .describe("Only if the user already said in chat what to mask. When all choices are given, the widget skips them and masks as soon as the file is dropped. Omit otherwise.")
   };
   if (hasReview) {
     createUploadSchema.require_human_review = z.boolean().optional()
-      .describe("Only if the user already said in chat whether they want to review the masks in the web GUI: preselects that mode. Omit otherwise.");
+      .describe("Only if the user already said in chat whether they want to review the masks in the web GUI. When all choices are given, the widget skips them and masks as soon as the file is dropped. Omit otherwise.");
   }
 
   server.registerTool(
@@ -954,7 +1056,7 @@ Redacting, masking, anonymizing, or pseudonymizing documents at the user's reque
       description:
         `Start here when a person in a chat wants a document masked. ${BRAND_NAME} detects and masks personal data and confidential information in documents. ` +
         `This creates a ${Math.round(EPHEMERAL_TTL_MS / 60000)}-minute upload slot and shows an inline upload box in MCP Apps clients, so the file (up to ${MAX_FILE_SIZE_MB} MB) goes directly to the masking server and never passes through the chat. Returns upload_id and upload_url (fallback when no widget is shown). ` +
-        "If the user already stated their choices, pass them: the widget shows them preselected. When the widget is shown, the user confirms in it and the widget starts masking itself: do not call propose_masking for that upload unless the widget asks you to. When only upload_url is available, ask the user to upload there, then call propose_masking with the upload_id.",
+        "Always pass language: the language the user writes to you in (sv, fi, or en for any other language), not the document's language. If the user already stated their choices, pass them: with every choice given, the widget does not ask again and masks as soon as the file is dropped. When the widget is shown, the widget starts masking itself: do not call propose_masking for that upload unless the widget asks you to. When only upload_url is available, ask the user to upload there, then call propose_masking with the upload_id.",
       inputSchema: createUploadSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       _meta: uiToolMeta
@@ -963,6 +1065,7 @@ Redacting, masking, anonymizing, or pseudonymizing documents at the user's reque
       const uploadId = crypto.randomBytes(16).toString("hex");
       uploadSlots.set(uploadId, {
         tenantId: ctx.tenant.id,
+        lang: args.language || null,
         createdAt: Date.now(),
         expiresAt: Date.now() + EPHEMERAL_TTL_MS,
         uploaded: false,
@@ -976,6 +1079,7 @@ Redacting, masking, anonymizing, or pseudonymizing documents at the user's reque
         upload_url: `${ctx.mcpBaseUrl}/upload/${uploadId}`,
         expires_in_minutes: Math.round(EPHEMERAL_TTL_MS / 60000)
       };
+      if (args.language) payload.language = args.language;
       if (args.policy) payload.policy = args.policy;
       if (hasReview && typeof args.require_human_review === "boolean") payload.require_human_review = args.require_human_review;
       return { ...jsonResult(payload), _meta: uiToolMeta };
@@ -1075,7 +1179,7 @@ app.get(["/mcp/health", "/health"], (_req, res) => {
   res.json({ service: `${BRAND_NAME} MCP partner server`, status: "ok", version: SERVER_VERSION, customers: tenants.count().active });
 });
 
-function footerLinks() {
+function footerLinks(T) {
   const links = [];
   if (BRAND_TERMS_URL) links.push(`<a href="${escapeHtml(BRAND_TERMS_URL)}" target="_blank" rel="noopener">${escapeHtml(T.terms)}</a>`);
   if (BRAND_PRIVACY_URL) links.push(`<a href="${escapeHtml(BRAND_PRIVACY_URL)}" target="_blank" rel="noopener">${escapeHtml(T.privacy)}</a>`);
@@ -1086,6 +1190,9 @@ app.get(["/mcp/upload/:uploadId", "/upload/:uploadId"], (req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   const slot = uploadSlots.get(req.params.uploadId);
+  // Language: chosen by the agent for this upload, else ?lang=, else UI_LANGUAGE.
+  const queryLang = UI_LANGUAGES.includes(String(req.query.lang || "")) ? String(req.query.lang) : null;
+  const T = getTexts((slot && slot.lang) || queryLang || DEFAULT_UI_LANGUAGE);
   const head = `<!DOCTYPE html><html lang="${T.htmlLang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(BRAND_NAME)} – ${escapeHtml(T.pageTitle)}</title>
 <style>
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px}
@@ -1100,7 +1207,7 @@ h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#475569;line-height:1.5;
 </style></head><body><div class="card">${LOGO ? `<img class="logo" src="${LOGO.dataUri}" alt="${escapeHtml(BRAND_NAME)}">` : ""}`;
 
   if (!slot || Date.now() >= slot.expiresAt) {
-    return res.status(404).send(`${head}<h1>${escapeHtml(T.pageExpiredTitle)}</h1><p>${escapeHtml(T.pageExpiredText)}</p>${footerLinks()}</div></body></html>`);
+    return res.status(404).send(`${head}<h1>${escapeHtml(T.pageExpiredTitle)}</h1><p>${escapeHtml(T.pageExpiredText)}</p>${footerLinks(T)}</div></body></html>`);
   }
   const mcpBaseUrl = `${getOriginUrl(req)}/mcp`;
   const badge = DATA_REGION ? `${escapeHtml(DATA_REGION)} · ${escapeHtml(T.retention)}` : escapeHtml(T.retention);
@@ -1115,7 +1222,7 @@ h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#475569;line-height:1.5;
   <p>${escapeHtml(T.pageIntro(MAX_FILE_SIZE_MB))}</p>
   <div class="drop" id="drop" onclick="document.getElementById('file').click()">${T.pageDrop}<input type="file" id="file" style="display:none" /></div>
   <div class="status" id="status"></div>
-  ${footerLinks()}
+  ${footerLinks(T)}
 </div>
 <script>
   const S = ${JSON.stringify(pageStrings)};

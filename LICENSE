@@ -1,0 +1,72 @@
+Aigine Redact MCP Server Licence, version 1.0
+
+Copyright (c) 2026 Aigine AB (corporate identity number 559148-7870), Sweden.
+https://aigine.se
+
+The source code in this repository (the "Software") is made available to
+read and to run. It is not open source. Aigine AB (the "Licensor") grants you
+the rights below, and only these, provided you comply with all the terms of
+this licence.
+
+1. Permitted use
+
+   You may:
+
+   a) view, read and copy the Software's source code;
+   b) install, run and modify the Software, including on your own servers
+      ("on-premises") and in your own cloud environment;
+   c) use the Software to provide a document masking service to your own
+      users or customers, provided that the documents are processed by an
+      Aigine Redact backend for which you or your customer hold a valid
+      subscription obtained from the Licensor or from a reseller authorised
+      by the Licensor; and
+   d) share copies of the Software, modified or unmodified, free of charge,
+      provided that this licence and all copyright notices are included.
+
+   You may charge your customers for a masking service provided under 1 c),
+   including for installing, hosting, operating and supporting the Software,
+   whether on your own premises or on the customer's. Restriction 2 a)
+   applies only to the Software itself, not to such services.
+
+2. Restrictions
+
+   You may not:
+
+   a) sell, rent, lease, sublicense or otherwise distribute the Software, or
+      any work based on it, for a fee or other consideration, whether on its
+      own or as part of another product;
+   b) use the Software, or any work based on it, with a masking or redaction
+      backend other than Aigine Redact;
+   c) remove or alter copyright, licence or attribution notices in the
+      Software; or
+   d) use the Licensor's names or trademarks, other than to state truthfully
+      that the Software originates from the Licensor.
+
+3. Termination
+
+   Your rights under this licence end automatically if you breach any of its
+   terms. If you remedy the breach within 30 days of being notified of it in
+   writing by the Licensor, your rights are reinstated, unless you have been
+   notified of a breach of this licence before.
+
+4. No warranty
+
+   The Software is provided "as is", without warranty of any kind, express or
+   implied, including warranties of merchantability, fitness for a particular
+   purpose and non-infringement.
+
+5. Limitation of liability
+
+   To the extent permitted by applicable law, the Licensor is not liable for
+   any damages arising out of or in connection with the Software or its use.
+
+6. Other terms
+
+   Use of an Aigine Redact backend, and any service the Licensor provides, is
+   governed by the separate agreement for that service, not by this licence.
+
+   This licence is governed by the laws of Sweden. Disputes shall be settled
+   by Swedish courts.
+
+   For any use not permitted by this licence, contact the Licensor at
+   info@aigine.se.

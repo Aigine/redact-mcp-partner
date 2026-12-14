@@ -4,6 +4,7 @@
 // - package.json "version"
 // - README.md "Version x.y.z." line
 // - CHANGELOG.md: "## [Unreleased]" becomes "## [x.y.z] - <today>", with a new empty Unreleased section
+// - docs/*.md: the "**version x.y.z**" statement in the guides
 
 import fs from "fs";
 import path from "path";
@@ -56,5 +57,14 @@ if (updatedReadme === readme) {
 }
 fs.writeFileSync(readmePath, updatedReadme);
 
-console.log(`Version ${current} -> ${next}: package.json, README.md and CHANGELOG.md updated.`);
+const docsDir = path.join(ROOT, "docs");
+let guides = 0;
+for (const f of fs.readdirSync(docsDir).filter((n) => n.endsWith(".md"))) {
+  const p = path.join(docsDir, f);
+  const text = fs.readFileSync(p, "utf8");
+  const updated = text.replace(/\*\*version \d+\.\d+\.\d+\*\*/g, `**version ${next}**`);
+  if (updated !== text) { fs.writeFileSync(p, updated); guides++; }
+}
+
+console.log(`Version ${current} -> ${next}: package.json, README.md, CHANGELOG.md and ${guides} guide(s) in docs/ updated.`);
 console.log("Next: bash test-local.sh, then commit and tag (docs/releasing.md).");

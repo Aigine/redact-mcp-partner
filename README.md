@@ -1,10 +1,10 @@
-# Redact MCP partner server
+# Redact MCP server for partners and on-premises
 
-A separate copy of the Aigine Redact MCP server for partners that offer Redact as SaaS to their own customers. The partner runs it on its own server and domain.
+A multi-customer MCP server for Redact, the document masking service from Aigine. Partners run it to offer Redact to their own customers in their AI assistants, and organisations run it on their own premises for themselves.
 
 - **One secret MCP address per customer**: `https://<server>/mcp/k/<key>`. The customer's IT adds it once as a connector (Claude, ChatGPT, Copilot Studio, Gemini Enterprise, Le Chat); users never enter a key.
 - **One backend subscription per customer**: each customer's documents go to the Redact backend with that customer's own API token (and link token for web review).
-- **Partner branding and Swedish user interface**: name, logo, website, terms and privacy links; upload widget and upload page in Swedish (or English). Agent-facing texts stay in English.
+- **Your branding, and a user interface in Swedish, Finnish or English**: name, logo, website, terms and privacy links. The AI agent picks the user's language for the upload widget and upload page. Agent-facing texts stay in English.
 - **Usage per customer**: documents and pages per month (`node tenants.js usage`), metadata only.
 - **Zero retention**: documents are deleted from the backend after delivery; temporary files expire after 15 minutes, review sessions after 60.
 
@@ -19,8 +19,8 @@ The server returns the masked document as a PDF download link. Returning masked 
 | [docs/operations.md](docs/operations.md) | Install, customers, upgrade, backup, limits |
 | [docs/security.md](docs/security.md) | What is stored where, access control, key handling |
 | [docs/releasing.md](docs/releasing.md) | Version numbers, what to update on every change, release steps, tests |
-
-Partner-facing documents in Swedish (kept as Claude Docs, update them with each release): the installation guide for the partner and the IT guide for the partner's customers.
+| [docs/installation-guide.md](docs/installation-guide.md) | Step-by-step installation guide for the partner: install, configure, nginx, customers, usage, upgrade, security |
+| [docs/customer-it-guide.md](docs/customer-it-guide.md) | Guide for the partner's customers' IT: Claude, ChatGPT, Copilot, Gemini Enterprise, Le Chat (the partner replaces the bracketed placeholders) |
 
 ## Files
 
@@ -47,4 +47,8 @@ node server.js
 
 Run the tests with `bash test-local.sh`.
 
-Version 1.0.0. This server has its own version number, separate from the public Aigine Redact MCP server.
+## Licence
+
+Source-available, not open source: you may read, run and modify the code, also to provide a masking service to your own customers with a Redact subscription, but not sell or license the code itself. See [LICENSE](LICENSE).
+
+Version 1.3.0. This server has its own version number, separate from the public Aigine Redact MCP server.

@@ -1,6 +1,6 @@
 # Operations
 
-Summary for whoever runs the server. The partner-facing installation guide (Swedish, with full nginx and systemd examples) is a separate document; keep both in step when something changes.
+Summary for whoever runs the server. The step-by-step installation guide, with full nginx and systemd examples, is `installation-guide.md`; keep both in step when something changes.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ Summary for whoever runs the server. The partner-facing installation guide (Swed
 
 ## Customers
 
-Run `tenants.js` as the service user so `tenants.json` keeps the right owner. See `reference.md` for all commands. The address printed by `add` and `rotate` is shown once; deliver it to the customer's IT over a secure channel together with the customer IT guide (Claude, ChatGPT, Copilot, Gemini Enterprise, Le Chat).
+Run `tenants.js` as the service user so `tenants.json` keeps the right owner. See `reference.md` for all commands. The address printed by `add` and `rotate` is shown once; deliver it to the customer's IT over a secure channel together with the customer IT guide (`customer-it-guide.md`).
 
 ## Upgrade
 
