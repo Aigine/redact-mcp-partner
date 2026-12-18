@@ -1,6 +1,6 @@
 # Redact MCP server for partners and on-premises – installation guide
 
-This guide applies to **version 1.3.1** of the server. Changes between versions are listed in [CHANGELOG.md](../CHANGELOG.md). The guide for your customers' IT is [customer-it-guide.md](customer-it-guide.md).
+This guide applies to **version 1.4.0** of the server. Changes between versions are listed in [CHANGELOG.md](../CHANGELOG.md). The guide for your customers' IT is [customer-it-guide.md](customer-it-guide.md).
 
 ## Overview
 
@@ -354,7 +354,7 @@ curl -s http://127.0.0.1:3200/mcp/health
 
 The version number is shown in the `health` response.
 
-When the upload box changes (see the changelog), Claude may show no upload box in chats that already used Redact, because it remembers the earlier box. A new chat fixes it; if not, the user removes the connection and adds it again. The customer guide says the same under Troubleshooting.
+When the upload box changes (see the changelog), Claude may show no upload box in chats that already used Redact, because it remembers the earlier box. A new chat fixes it; if not, the user removes the connection and adds it again. ChatGPT can keep the box's earlier address and show "Couldn't open …"; the server answers earlier addresses too (since 1.4.0), and Retry, a new chat or refreshing the connection in ChatGPT's settings clears what ChatGPT kept. The same applies after you change the branding (name, logo, website, language). The customer guide says the same under Troubleshooting.
 
 ## Backup
 

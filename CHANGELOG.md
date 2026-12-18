@@ -7,6 +7,14 @@ This server has its own version number, separate from the public Aigine Redact M
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-18
+
+### Fixed
+- ChatGPT could show "Couldn't open …" instead of the upload box after an upgrade or a branding change: it can keep the widget address from when the connection was added, and that address changes with the widget and the branding. The server now answers every earlier widget address of its own (`ui://<slug>/widget-<anything>.html`) with the current widget. Found on the public Aigine Redact app in ChatGPT, where ChatGPT asked for an address that no longer existed.
+
+### Changed
+- Troubleshooting for ChatGPT's "Couldn't open …" in both guides; `docs/reference.md` describes the earlier addresses.
+
 ## [1.3.1] - 2026-12-14
 
 ### Added
@@ -73,6 +81,7 @@ First release: a separate, multi-customer copy of the Aigine Redact MCP server f
 - The plain `/mcp` address is not a customer address and answers 404.
 
 [Unreleased]: #unreleased
+[1.4.0]: #140---2026-12-18
 [1.3.1]: #131---2026-12-14
 [1.3.0]: #130---2026-12-14
 [1.2.1]: #121---2026-12-12

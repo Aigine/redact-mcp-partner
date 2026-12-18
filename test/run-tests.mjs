@@ -260,6 +260,13 @@ try {
   const widgetUri = resources[0]?.uri;
   const widget = (await rpc(addrA, "resources/read", { uri: widgetUri })).json?.result?.contents?.[0]?.text || "";
   check("Widget is Swedish", widget.includes('lang="sv"') && widget.includes("Ladda upp och maskera"), widgetUri);
+  // Since 1.4.0: an earlier widget address (kept by ChatGPT after an upgrade or branding change) still answers.
+  const earlierUri = widgetUri.replace(/widget-[^/]+\.html$/, "widget-000000000000.html");
+  const earlier = (await rpc(addrA, "resources/read", { uri: earlierUri })).json?.result?.contents?.[0] || {};
+  check("An earlier widget address answers with the current widget",
+    earlierUri !== widgetUri && earlier.mimeType === "text/html;profile=mcp-app" && earlier.text === widget, earlierUri);
+  const foreign = (await rpc(addrA, "resources/read", { uri: "ui://someone-else/widget-000000000000.html" })).json;
+  check("A widget address of another server is not answered", Boolean(foreign?.error) && !foreign?.result, JSON.stringify(foreign).slice(0, 200));
   // The (i) button falls back to Aigine's page when no BRAND_WEBSITE_URL is set (by design); nothing else may name Aigine.
   const widgetWithoutInfoFallback = widget.split(JSON.stringify("https://aigine.se/en/home/")).join("");
   check("Widget shows brand, never Aigine (except the (i) fallback address)",

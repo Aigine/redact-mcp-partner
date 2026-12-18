@@ -27,7 +27,7 @@ The server and `tenants.js` read `.env` next to `server.js` (another file can be
 | `TENANTS_FILE` | `tenants.json` | Customer registry (relative paths are relative to the server folder) |
 | `USAGE_DIR` | `usage-data` | Usage log folder |
 
-Changing `BRAND_NAME`, the logo, `BRAND_WEBSITE_URL`, `UI_LANGUAGE`, `DATA_REGION`, `DEFAULT_POLICY` or `MAX_FILE_SIZE_MB` changes the widget address (`ui://<slug>/widget-<hash>.html`), and MCP clients may ask users to approve the connector again.
+Changing `BRAND_NAME`, the logo, `BRAND_WEBSITE_URL`, `UI_LANGUAGE`, `DATA_REGION`, `DEFAULT_POLICY` or `MAX_FILE_SIZE_MB` changes the widget address (`ui://<slug>/widget-<hash>.html`), and MCP clients may ask users to approve the connector again. Earlier addresses keep working: the server answers every `ui://<slug>/widget-<anything>.html` with the current widget, because ChatGPT can keep the address from when the connection was added (since 1.4.0).
 
 ## Customer registry (`tenants.json`)
 

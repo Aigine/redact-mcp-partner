@@ -17,7 +17,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { fileURLToPath } from "url";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { z } from "zod";
@@ -1033,6 +1033,17 @@ Redacting, masking, anonymizing, or pseudonymizing documents at the user's reque
     { title: `${BRAND_NAME} upload widget`, description: "Inline file upload, policy selection, review launcher and download.", mimeType: MCP_APP_MIME_TYPE, _meta: widgetMeta },
     async (uri) => ({
       contents: [{ uri: uri?.href || MCP_APP_RESOURCE_URI, mimeType: MCP_APP_MIME_TYPE, text: buildWidgetHtml(ctx, hasReview), _meta: widgetMeta }]
+    })
+  );
+  // Earlier widget addresses. The address changes with the widget and the branding (upgrade, new logo
+  // or name), but ChatGPT can keep the address from when the connection was added and ask for it again;
+  // it then shows "Couldn't open …". Every earlier address of this server answers with the current widget.
+  server.registerResource(
+    `${BRAND_SLUG}-widget-earlier`,
+    new ResourceTemplate(`ui://${BRAND_SLUG}/widget-{version}.html`, { list: undefined }),
+    { title: `${BRAND_NAME} upload widget (earlier address)`, description: "Same widget, for clients that kept an earlier address.", mimeType: MCP_APP_MIME_TYPE, _meta: widgetMeta },
+    async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: MCP_APP_MIME_TYPE, text: buildWidgetHtml(ctx, hasReview), _meta: widgetMeta }]
     })
   );
 
